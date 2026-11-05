@@ -8,8 +8,13 @@ INSTALL_DIR="/usr/local/bin"
 LIB_DIR="$INSTALL_DIR/lib"
 SHORTCUT_PATH="/usr/local/bin/pf"
 
-# 仓库地址
-REPO_RAW_URL="https://raw.githubusercontent.com/zywe03/realm-xwPF/main"
+# 仓库地址：更新检测与文件下载的唯一来源（本仓库 fork）
+# 可用 REPO_RAW_URL 环境变量覆盖，例如指向上游：
+#   REPO_RAW_URL=https://raw.githubusercontent.com/zywe03/realm-xwPF/main pf
+REPO_RAW_URL="${REPO_RAW_URL-https://raw.githubusercontent.com/2253845067/realm-xwPF/main}"
+
+# GitHub 加速代理（国内服务器直连常失败）；GH_PROXY="" 可强制走直连
+GH_PROXY="${GH_PROXY-https://v4.gh-proxy.org/}"
 
 # 模块列表（加载顺序）
 LIB_FILES=("core.sh" "rules.sh" "server.sh" "realm.sh" "ui.sh")
@@ -21,11 +26,44 @@ _YELLOW='\033[1;33m'
 _BLUE='\033[0;34m'
 _NC='\033[0m'
 
-# 下载函数
+# 给 GitHub 地址套加速前缀（bootstrap 阶段 lib 尚未加载，故独立实现）
+_gh_url() {
+    local url="$1"
+    local proxy="${GH_PROXY:-}"
+
+    case "$url" in
+        *github.com/*|*githubusercontent.com/*) ;;
+        *)
+            printf '%s\n' "$url"
+            return 0
+            ;;
+    esac
+
+    [ -z "$proxy" ] && { printf '%s\n' "$url"; return 0; }
+
+    case "$url" in
+        "${proxy%/}/"*) ;;
+        *) url="${proxy%/}/${url}" ;;
+    esac
+
+    printf '%s\n' "$url"
+}
+
+# 下载函数：加速源优先，失败自动回退直连
 _download() {
     local url="$1" target="$2"
-    curl -fsSL --connect-timeout 10 --max-time 60 "$url" -o "$target" 2>/dev/null ||
-    wget -qO "$target" "$url" 2>/dev/null
+    local u
+
+    for u in "$(_gh_url "$url")" "$url"; do
+        if curl -fsSL --connect-timeout 10 --max-time 120 "$u" -o "$target" 2>/dev/null && [ -s "$target" ]; then
+            return 0
+        fi
+        if wget -qO "$target" "$u" 2>/dev/null && [ -s "$target" ]; then
+            return 0
+        fi
+    done
+
+    return 1
 }
 
 # 安装/更新脚本文件到系统（幂等）
@@ -68,7 +106,7 @@ _bootstrap() {
 _load_libs() {
     if [ ! -d "$LIB_DIR" ] || [ ! -f "$LIB_DIR/core.sh" ]; then
         echo -e "${_RED}错误: 未找到模块目录，请先安装${_NC}"
-        echo -e "${_BLUE}wget -qO- ${REPO_RAW_URL}/xwPF.sh | sudo bash -s install${_NC}"
+        echo -e "${_BLUE}wget -qO- $(_gh_url "${REPO_RAW_URL}/xwPF.sh") | sudo bash -s install${_NC}"
         return 1
     fi
 

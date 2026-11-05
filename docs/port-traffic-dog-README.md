@@ -65,19 +65,21 @@
 
 > 端口流量狗脚本属于完整独立脚本，可单独安装使用(快捷键:dog)
 
-### 方式一：直接安装
+### 方式一：加速源安装（国内服务器推荐）
 
 ```bash
-wget -O port-traffic-dog.sh https://raw.githubusercontent.com/zywe03/realm-xwPF/main/port-traffic-dog.sh && chmod +x port-traffic-dog.sh && ./port-traffic-dog.sh
+wget -O port-traffic-dog.sh https://v4.gh-proxy.org/https://raw.githubusercontent.com/2253845067/realm-xwPF/main/port-traffic-dog.sh && chmod +x port-traffic-dog.sh && ./port-traffic-dog.sh
 ```
 
-### 方式二：使用加速源
+### 方式二：直连安装（海外或已自备代理）
 
 ```bash
-wget -O port-traffic-dog.sh https://v6.gh-proxy.org/https://raw.githubusercontent.com/zywe03/realm-xwPF/main/port-traffic-dog.sh && chmod +x port-traffic-dog.sh && ./port-traffic-dog.sh
+wget -O port-traffic-dog.sh https://raw.githubusercontent.com/2253845067/realm-xwPF/main/port-traffic-dog.sh && chmod +x port-traffic-dog.sh && ./port-traffic-dog.sh
 ```
 
-若加速源失效，可多次重试或更换其他具有内置加速功能的代理源
+> 脚本内部的自更新与通知模块下载同样默认走 `https://v4.gh-proxy.org/` 加速，失败自动回退直连，且均指向本仓库；
+> 需要全部直连可加 `GH_PROXY=""`，需要切换仓库可加 `REPO_RAW_URL=...`。
+> 若加速源失效，可更换其他代理前缀（如 `https://v6.gh-proxy.org/`）。
 
 ## 系统要求
 

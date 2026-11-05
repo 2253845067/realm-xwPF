@@ -14,6 +14,50 @@ SHORT_MAX_TIMEOUT=7
 LONG_CONNECT_TIMEOUT=15
 LONG_MAX_TIMEOUT=20
 
+# GitHub 加速代理（国内服务器直连常失败）；GH_PROXY="" 可强制走直连
+GH_PROXY="${GH_PROXY-https://v4.gh-proxy.org/}"
+
+# 脚本仓库地址（自更新检测来源）；可用 REPO_RAW_URL 环境变量覆盖
+REPO_RAW_URL="${REPO_RAW_URL-https://raw.githubusercontent.com/2253845067/realm-xwPF/main}"
+
+# 给 GitHub 地址套加速前缀；非 GitHub 地址、已套过前缀的原样返回
+gh_url() {
+    local url="$1"
+    local proxy="${GH_PROXY:-}"
+
+    case "$url" in
+        *github.com/*|*githubusercontent.com/*) ;;
+        *)
+            printf '%s\n' "$url"
+            return 0
+            ;;
+    esac
+
+    [ -z "$proxy" ] && { printf '%s\n' "$url"; return 0; }
+
+    case "$url" in
+        "${proxy%/}/"*) ;;
+        *) url="${proxy%/}/${url}" ;;
+    esac
+
+    printf '%s\n' "$url"
+}
+
+# 拉取远端文本（版本号探测用）：加速源优先，失败再直连
+gh_fetch() {
+    local url="$1"
+    local body="" u
+
+    for u in "$(gh_url "$url")" "$url"; do
+        if body=$(curl -fsSL --connect-timeout "$SHORT_CONNECT_TIMEOUT" --max-time "$SHORT_MAX_TIMEOUT" "$u" 2>/dev/null) && [ -n "$body" ]; then
+            printf '%s\n' "$body"
+            return 0
+        fi
+    done
+
+    return 1
+}
+
 # 全局变量
 TARGET_IP=""
 TARGET_PORT="5201"
@@ -45,18 +89,21 @@ cleanup_on_exit() {
     echo -e "\n${YELLOW}脚本已退出，清理完成${NC}"
 }
 
-# 统一下载函数
+# 统一下载函数：加速源优先，失败自动回退直连
 download_from_sources() {
     local url="$1"
     local target_path="$2"
+    local u
 
-    if curl -fsSL --connect-timeout $SHORT_CONNECT_TIMEOUT --max-time $SHORT_MAX_TIMEOUT "$url" -o "$target_path"; then
-        echo -e "${GREEN}✓ 下载成功${NC}" >&2
-        return 0
-    else
-        echo -e "${RED}✗ 下载失败${NC}" >&2
-        return 1
-    fi
+    for u in "$(gh_url "$url")" "$url"; do
+        if curl -fsSL --connect-timeout $SHORT_CONNECT_TIMEOUT --max-time $SHORT_MAX_TIMEOUT "$u" -o "$target_path" 2>/dev/null && [ -s "$target_path" ]; then
+            echo -e "${GREEN}✓ 下载成功${NC}" >&2
+            return 0
+        fi
+    done
+
+    echo -e "${RED}✗ 下载失败（加速源与直连均不可用）${NC}" >&2
+    return 1
 }
 
 # 全局测试结果数据结构
@@ -1506,8 +1553,10 @@ show_main_menu() {
 manual_update_script() {
     echo -e "${YELLOW}正在检查脚本更新...${NC}"
 
-    local script_url="https://raw.githubusercontent.com/zywe03/realm-xwPF/main/speedtest.sh"
-    local remote_ver=$(curl -sL --connect-timeout $SHORT_CONNECT_TIMEOUT --max-time $SHORT_MAX_TIMEOUT         "$script_url" 2>/dev/null |         grep -E '^SCRIPT_VERSION=' | head -1 | cut -d'"' -f2)
+    local script_url="${REPO_RAW_URL}/speedtest.sh"
+    local remote_body=""
+    remote_body=$(gh_fetch "$script_url" 2>/dev/null || true)
+    local remote_ver=$(printf '%s\n' "$remote_body" | grep -E '^SCRIPT_VERSION=' | head -1 | cut -d'"' -f2)
 
     if [ -z "$remote_ver" ]; then
         echo -e "${RED}✗ 无法获取远端版本，请检查网络连接${NC}"

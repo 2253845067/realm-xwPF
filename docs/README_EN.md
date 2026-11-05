@@ -79,18 +79,24 @@ Completed: 2025-08-28 20:12:29 | Source: https://github.com/zywe03/realm-xwPF
 
 ## Quick Start
 
-### One-Click Install
+### One-Click Install (recommended for servers in mainland China — uses a GitHub mirror)
 
 ```bash
-wget -qO- https://raw.githubusercontent.com/zywe03/realm-xwPF/main/xwPF.sh | sudo bash -s install
+wget -qO- https://v4.gh-proxy.org/https://raw.githubusercontent.com/2253845067/realm-xwPF/main/xwPF.sh | sudo bash -s install
 ```
 
-### Behind a Restricted Network? Use an Accelerated Mirror
+### Direct Install (overseas servers, or you already have your own proxy)
 
 ```bash
-wget -qO- https://v6.gh-proxy.org/https://raw.githubusercontent.com/zywe03/realm-xwPF/main/xwPF.sh | sudo bash -s install
+wget -qO- https://raw.githubusercontent.com/2253845067/realm-xwPF/main/xwPF.sh | sudo bash -s install
 ```
-If the mirror is down, retry a few times or switch to another proxy with built-in acceleration.
+
+> Every GitHub download inside the script (module files, the realm binary, sub-script and config updates)
+> goes through `https://v4.gh-proxy.org/` by default and falls back to a direct connection automatically.
+> Update checks and downloads all target this repository; override with `REPO_RAW_URL` (e.g. to track upstream:
+> `REPO_RAW_URL=https://raw.githubusercontent.com/zywe03/realm-xwPF/main`).
+> To disable the mirror entirely, prefix the command with `GH_PROXY=""`.
+> If the mirror is down, switch to another proxy prefix (e.g. `https://v6.gh-proxy.org/`).
 
 ## Offline Installation (No Internet Access)
 

@@ -85,6 +85,51 @@ DEFAULT_SNI_DOMAIN="www.tesla.com"
 SHORT_CONNECT_TIMEOUT=5
 SHORT_MAX_TIMEOUT=7
 
+# GitHub 加速代理（国内服务器直连 GitHub 经常超时/失败）
+# 想全部走直连：GH_PROXY="" 执行脚本，或临时换成别的加速前缀
+GH_PROXY="${GH_PROXY-https://v4.gh-proxy.org/}"
+
+# 脚本仓库地址（更新检测/下载的唯一来源）；正常由 xwPF.sh 注入，此处兜底
+REPO_RAW_URL="${REPO_RAW_URL-https://raw.githubusercontent.com/2253845067/realm-xwPF/main}"
+
+# 给 GitHub 地址套上加速前缀；非 GitHub 地址、已套过前缀的原样返回
+gh_url() {
+    local url="$1"
+    local proxy="${GH_PROXY:-}"
+
+    case "$url" in
+        *github.com/*|*githubusercontent.com/*) ;;
+        *)
+            printf '%s\n' "$url"
+            return 0
+            ;;
+    esac
+
+    [ -z "$proxy" ] && { printf '%s\n' "$url"; return 0; }
+
+    case "$url" in
+        "${proxy%/}/"*) ;;                       # 已经带前缀，不再重复拼接
+        *) url="${proxy%/}/${url}" ;;
+    esac
+
+    printf '%s\n' "$url"
+}
+
+# 拉取远端文本（版本号探测用）：加速源优先，失败再直连，两者都失败返回非0
+gh_fetch() {
+    local url="$1"
+    local body="" u
+
+    for u in "$(gh_url "$url")" "$url"; do
+        if body=$(curl -fsSL --connect-timeout "$SHORT_CONNECT_TIMEOUT" --max-time "$SHORT_MAX_TIMEOUT" "$u" 2>/dev/null) && [ -n "$body" ]; then
+            printf '%s\n' "$body"
+            return 0
+        fi
+    done
+
+    return 1
+}
+
 # 生成network配置
 generate_network_config() {
     local config_file="/etc/realm/config.json"
@@ -207,7 +252,7 @@ manage_dependencies() {
         if [ "$mode" = "check" ]; then
             echo -e "${RED}错误: 缺少必备工具: ${missing_tools[*]}${NC}"
             echo -e "${YELLOW}请先选择菜单选项1进行安装，或手动运行安装命令:${NC}"
-            echo -e "${BLUE}curl -fsSL https://raw.githubusercontent.com/zywe03/realm-xwPF/main/xwPF.sh | sudo bash -s install${NC}"
+            echo -e "${BLUE}curl -fsSL $(gh_url "${REPO_RAW_URL}/xwPF.sh") | sudo bash -s install${NC}"
             exit 1
         elif [ "$mode" = "install" ]; then
             echo -e "${YELLOW}需要安装以下工具: ${missing_tools[*]}${NC}"

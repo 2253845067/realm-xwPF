@@ -79,18 +79,24 @@ DTAG
 
 ## 快速开始
 
-### 一键安装
+### 一键安装（国内服务器推荐，走 GitHub 加速源）
 
 ```bash
-wget -qO- https://raw.githubusercontent.com/zywe03/realm-xwPF/main/xwPF.sh | sudo bash -s install
+wget -qO- https://v4.gh-proxy.org/https://raw.githubusercontent.com/2253845067/realm-xwPF/main/xwPF.sh | sudo bash -s install
 ```
 
-### 网络受限使用加速源,一键安装
+### 直连安装（海外服务器或已自备代理）
 
 ```bash
-wget -qO- https://v6.gh-proxy.org/https://raw.githubusercontent.com/zywe03/realm-xwPF/main/xwPF.sh | sudo bash -s install
+wget -qO- https://raw.githubusercontent.com/2253845067/realm-xwPF/main/xwPF.sh | sudo bash -s install
 ```
-若加速源失效，可多次重试或更换其他具有内置加速功能的代理源
+
+> 脚本内部所有 GitHub 下载（模块文件、realm 主程序、子脚本与配置更新）默认都走 `https://v4.gh-proxy.org/` 加速，
+> 加速源不可用时自动回退直连，无需手动干预。
+> 更新检测与文件下载全部指向本仓库，可用 `REPO_RAW_URL` 覆盖（例如指向上游）：
+> `REPO_RAW_URL=https://raw.githubusercontent.com/zywe03/realm-xwPF/main`
+> 需要全部直连：命令前加 `GH_PROXY=""`，即 `GH_PROXY="" wget -qO- ... | sudo bash -s install`。
+> 若加速源失效，可更换其他代理前缀（如 `https://v6.gh-proxy.org/`）。
 
 ## 无法联网的离线安装
 
@@ -101,8 +107,8 @@ wget -qO- https://v6.gh-proxy.org/https://raw.githubusercontent.com/zywe03/realm
 
 **1. 在有网络的设备上下载以下文件**
 
-- **主脚本**：[xwPF.sh](https://github.com/zywe03/realm-xwPF/raw/main/xwPF.sh)
-- **模块文件**（全部需要）：https://github.com/zywe03/realm-xwPF/tree/main/lib
+- **主脚本**：[xwPF.sh](https://github.com/2253845067/realm-xwPF/raw/main/xwPF.sh)
+- **模块文件**（全部需要）：https://github.com/2253845067/realm-xwPF/tree/main/lib
 
 - **Realm 程序**（根据系统架构选择）：
 

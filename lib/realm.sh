@@ -67,18 +67,23 @@ detect_virtualization() {
 }
 
 
-# 统一下载函数
+# 统一下载函数：加速源优先，失败自动回退直连
+# 用法: download_from_sources <url> <target> [最大耗时秒数]
 download_from_sources() {
     local url="$1"
     local target_path="$2"
+    local max_time="${3:-$SHORT_MAX_TIMEOUT}"
+    local u
 
-    if curl -fsSL --connect-timeout $SHORT_CONNECT_TIMEOUT --max-time $SHORT_MAX_TIMEOUT "$url" -o "$target_path"; then
-        echo -e "${GREEN}✓ 下载成功${NC}" >&2
-        return 0
-    else
-        echo -e "${RED}✗ 下载失败${NC}" >&2
-        return 1
-    fi
+    for u in "$(gh_url "$url")" "$url"; do
+        if curl -fsSL --connect-timeout $SHORT_CONNECT_TIMEOUT --max-time "$max_time" "$u" -o "$target_path" 2>/dev/null && [ -s "$target_path" ]; then
+            echo -e "${GREEN}✓ 下载成功${NC}" >&2
+            return 0
+        fi
+    done
+
+    echo -e "${RED}✗ 下载失败（加速源与直连均不可用）${NC}" >&2
+    return 1
 }
 
 
@@ -86,12 +91,35 @@ download_from_sources() {
 get_latest_realm_version() {
     echo -e "${YELLOW}获取最新版本信息...${NC}" >&2
 
-    local latest_version=$(curl -sL --connect-timeout $SHORT_CONNECT_TIMEOUT --max-time $SHORT_MAX_TIMEOUT "https://github.com/zhboner/realm/releases" 2>/dev/null | \
-        head -2100 | \
-        sed -n 's|.*releases/tag/v\([0-9.]*\).*|v\1|p' | head -1)
+    local latest_version=""
+
+    # 首选 GitHub API（走加速源，失败回退直连）
+    local api_body=""
+    api_body=$(gh_fetch "https://api.github.com/repos/zhboner/realm/releases/latest" 2>/dev/null || true)
+    if [ -n "$api_body" ]; then
+        latest_version=$(printf '%s\n' "$api_body" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
+    fi
+
+    # 兜底一：releases/latest 页面（会跳转到最新 tag 页）
+    if [ -z "$latest_version" ]; then
+        local page_body=""
+        page_body=$(gh_fetch "https://github.com/zhboner/realm/releases/latest" 2>/dev/null || true)
+        if [ -n "$page_body" ]; then
+            latest_version=$(printf '%s\n' "$page_body" | grep -oE 'releases/tag/v[0-9]+\.[0-9]+\.[0-9]+' | head -1 | sed 's|.*/tag/||')
+        fi
+    fi
+
+    # 兜底二：releases 列表页
+    if [ -z "$latest_version" ]; then
+        local list_body=""
+        list_body=$(gh_fetch "https://github.com/zhboner/realm/releases" 2>/dev/null || true)
+        if [ -n "$list_body" ]; then
+            latest_version=$(printf '%s\n' "$list_body" | head -2100 | sed -n 's|.*releases/tag/v\([0-9.]*\).*|v\1|p' | head -1)
+        fi
+    fi
 
     if [ -z "$latest_version" ]; then
-        echo -e "${YELLOW}使用当前最新版本 ${REALM_VERSION}${NC}" >&2
+        echo -e "${YELLOW}无法获取远端版本，使用当前默认版本 ${REALM_VERSION}${NC}" >&2
         latest_version="$REALM_VERSION"
     fi
 
@@ -255,7 +283,7 @@ install_realm() {
         echo -e "${BLUE}目标文件: realm-${ARCH}.tar.gz${NC}"
 
         local file_path="$(pwd)/realm.tar.gz"
-        if download_from_sources "$DOWNLOAD_URL" "$file_path"; then
+        if download_from_sources "$DOWNLOAD_URL" "$file_path" 300; then
             echo -e "${GREEN}✓ 下载成功: ${file_path}${NC}"
             download_file="$file_path"
         else
@@ -849,9 +877,9 @@ smart_install() {
     # 脚本更新（首次安装跳过，菜单进入则检查版本）
     if [ "${_SKIP_SCRIPT_UPDATE:-}" != "1" ]; then
         echo -e "${YELLOW}正在检查脚本更新...${NC}"
-        local remote_ver=$(curl -sL --connect-timeout $SHORT_CONNECT_TIMEOUT --max-time $SHORT_MAX_TIMEOUT \
-            "https://raw.githubusercontent.com/zywe03/realm-xwPF/main/lib/core.sh" 2>/dev/null | \
-            grep -E '^SCRIPT_VERSION=' | head -1 | cut -d'"' -f2)
+        local core_body=""
+        core_body=$(gh_fetch "${REPO_RAW_URL}/lib/core.sh" 2>/dev/null || true)
+        local remote_ver=$(printf '%s\n' "$core_body" | grep -E '^SCRIPT_VERSION=' | head -1 | cut -d'"' -f2)
 
         if [ -n "$remote_ver" ] && [ "$remote_ver" != "$SCRIPT_VERSION" ]; then
             echo -e "${YELLOW}发现脚本新版本: ${SCRIPT_VERSION} → ${remote_ver}${NC}"

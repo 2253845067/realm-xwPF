@@ -20,8 +20,50 @@ readonly GREEN='\033[0;32m'
 readonly NC='\033[0m'
 readonly SHORT_CONNECT_TIMEOUT=5
 readonly SHORT_MAX_TIMEOUT=7
-readonly SCRIPT_URL="https://raw.githubusercontent.com/zywe03/realm-xwPF/main/port-traffic-dog.sh"
+readonly REPO_RAW_URL="${REPO_RAW_URL-https://raw.githubusercontent.com/2253845067/realm-xwPF/main}"
+readonly SCRIPT_URL="$REPO_RAW_URL/port-traffic-dog.sh"
 readonly SHORTCUT_COMMAND="dog"
+
+# GitHub 加速代理（国内服务器直连常失败）；GH_PROXY="" 可强制走直连
+GH_PROXY="${GH_PROXY-https://v4.gh-proxy.org/}"
+
+# 给 GitHub 地址套加速前缀；非 GitHub 地址、已套过前缀的原样返回
+gh_url() {
+    local url="$1"
+    local proxy="${GH_PROXY:-}"
+
+    case "$url" in
+        *github.com/*|*githubusercontent.com/*) ;;
+        *)
+            printf '%s\n' "$url"
+            return 0
+            ;;
+    esac
+
+    [ -z "$proxy" ] && { printf '%s\n' "$url"; return 0; }
+
+    case "$url" in
+        "${proxy%/}/"*) ;;
+        *) url="${proxy%/}/${url}" ;;
+    esac
+
+    printf '%s\n' "$url"
+}
+
+# 拉取远端文本（版本号探测用）：加速源优先，失败再直连
+gh_fetch() {
+    local url="$1"
+    local body="" u
+
+    for u in "$(gh_url "$url")" "$url"; do
+        if body=$(curl -fsSL --connect-timeout "$SHORT_CONNECT_TIMEOUT" --max-time "$SHORT_MAX_TIMEOUT" "$u" 2>/dev/null) && [ -n "$body" ]; then
+            printf '%s\n' "$body"
+            return 0
+        fi
+    done
+
+    return 1
+}
 
 detect_system() {
     if [ -f /etc/lsb-release ] && grep -q "Ubuntu" /etc/lsb-release 2>/dev/null; then
@@ -3516,34 +3558,51 @@ import_config() {
 download_with_sources() {
     local url=$1
     local output_file=$2
+    local u
 
-    if curl -sL --connect-timeout $SHORT_CONNECT_TIMEOUT --max-time $SHORT_MAX_TIMEOUT "$url" -o "$output_file" 2>/dev/null; then
-        if [ -s "$output_file" ]; then
-            echo -e "${GREEN}下载成功${NC}"
-            return 0
+    for u in "$(gh_url "$url")" "$url"; do
+        if curl -sL --connect-timeout $SHORT_CONNECT_TIMEOUT --max-time 120 "$u" -o "$output_file" 2>/dev/null; then
+            if [ -s "$output_file" ]; then
+                echo -e "${GREEN}下载成功${NC}"
+                return 0
+            fi
         fi
-    fi
+    done
 
-    echo -e "${RED}下载失败${NC}"
+    echo -e "${RED}下载失败（加速源与直连均不可用）${NC}"
     return 1
 }
 
 download_notification_modules() {
     local notifications_dir="$CONFIG_DIR/notifications"
     local temp_dir=$(mktemp -d)
-    local repo_url="https://github.com/zywe03/realm-xwPF/archive/refs/heads/main.zip"
+    # 由 REPO_RAW_URL 推导源码包地址，保证与脚本自身的仓库完全一致
+    local repo_url
+    repo_url=$(printf '%s' "$REPO_RAW_URL" | sed -E 's#https://raw\.githubusercontent\.com/([^/]+)/([^/]+)/(.+)$#https://github.com/\1/\2/archive/refs/heads/\3.zip#')
 
-    if download_with_sources "$repo_url" "$temp_dir/repo.zip" &&
-       (cd "$temp_dir" && unzip -q repo.zip) &&
-       rm -rf "$notifications_dir" &&
-       cp -r "$temp_dir/realm-xwPF-main/notifications" "$notifications_dir" &&
-       chmod +x "$notifications_dir"/*.sh; then
-        rm -rf "$temp_dir"
-        return 0
-    else
+    if ! download_with_sources "$repo_url" "$temp_dir/repo.zip" ||
+       ! (cd "$temp_dir" && unzip -q repo.zip); then
         rm -rf "$temp_dir"
         return 1
     fi
+
+    # 解压目录名取决于仓库名（通常 <repo>-main），按实际目录取，避免改名后失效
+    local repo_root=""
+    repo_root=$(find "$temp_dir" -maxdepth 1 -mindepth 1 -type d | head -1)
+    if [ -z "$repo_root" ] || [ ! -d "$repo_root/notifications" ]; then
+        rm -rf "$temp_dir"
+        return 1
+    fi
+
+    if rm -rf "$notifications_dir" &&
+       cp -r "$repo_root/notifications" "$notifications_dir" &&
+       chmod +x "$notifications_dir"/*.sh; then
+        rm -rf "$temp_dir"
+        return 0
+    fi
+
+    rm -rf "$temp_dir"
+    return 1
 }
 
 install_update_script() {
@@ -3554,9 +3613,9 @@ install_update_script() {
     check_dependencies true
 
     echo -e "${YELLOW}正在检查脚本更新...${NC}"
-    local remote_ver=$(curl -sL --connect-timeout $SHORT_CONNECT_TIMEOUT --max-time $SHORT_MAX_TIMEOUT \
-        "$SCRIPT_URL" 2>/dev/null | \
-        grep -E '^readonly SCRIPT_VERSION=' | head -1 | cut -d'"' -f2)
+    local remote_body=""
+    remote_body=$(gh_fetch "$SCRIPT_URL" 2>/dev/null || true)
+    local remote_ver=$(printf '%s\n' "$remote_body" | grep -E '^readonly SCRIPT_VERSION=' | head -1 | cut -d'"' -f2)
 
     if [ -z "$remote_ver" ]; then
         echo -e "${RED}无法获取远端版本，请检查网络连接${NC}"
