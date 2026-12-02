@@ -3,7 +3,6 @@
 # xwPF - Realm 端口转发管理工具
 # Bootstrap 引导器 + 入口
 
-# 安装路径
 INSTALL_DIR="/usr/local/bin"
 LIB_DIR="$INSTALL_DIR/lib"
 SHORTCUT_PATH="/usr/local/bin/pf"
@@ -19,7 +18,6 @@ GH_PROXY="${GH_PROXY-https://v4.gh-proxy.org/}"
 # 模块列表（加载顺序）
 LIB_FILES=("core.sh" "rules.sh" "server.sh" "realm.sh" "ui.sh")
 
-# 颜色
 _RED='\033[0;31m'
 _GREEN='\033[0;32m'
 _YELLOW='\033[1;33m'
@@ -49,20 +47,26 @@ _gh_url() {
     printf '%s\n' "$url"
 }
 
-# 下载函数：加速源优先，失败自动回退直连
+# 下载函数：加速源优先、失败自动回退直连；先写临时文件再原子替换，避免下载中断截断目标
 _download() {
     local url="$1" target="$2"
-    local u
+    local tmp_dir tmp u
+    tmp_dir=$(mktemp -d "${target}.download.XXXXXX") || return 1
+    tmp="$tmp_dir/file"
 
     for u in "$(_gh_url "$url")" "$url"; do
-        if curl -fsSL --connect-timeout 10 --max-time 120 "$u" -o "$target" 2>/dev/null && [ -s "$target" ]; then
-            return 0
-        fi
-        if wget -qO "$target" "$u" 2>/dev/null && [ -s "$target" ]; then
-            return 0
+        rm -f -- "$tmp"
+        if { curl -fsSL --connect-timeout 10 --max-time 120 "$u" -o "$tmp" 2>/dev/null && [ -s "$tmp" ]; } ||
+           { rm -f -- "$tmp"; wget -q -T 10 -t 1 -O "$tmp" "$u" 2>/dev/null && [ -s "$tmp" ]; }; then
+            if mv -fT -- "$tmp" "$target"; then
+                rmdir "$tmp_dir"
+                return 0
+            fi
         fi
     done
 
+    rm -f -- "$tmp"
+    rmdir "$tmp_dir"
     return 1
 }
 
@@ -72,7 +76,6 @@ _bootstrap() {
 
     mkdir -p "$LIB_DIR"
 
-    # 下载入口脚本
     if _download "$REPO_RAW_URL/xwPF.sh" "$INSTALL_DIR/xwPF.sh"; then
         chmod +x "$INSTALL_DIR/xwPF.sh"
         echo -e "  ${_GREEN}✓${_NC} xwPF.sh"
@@ -81,7 +84,6 @@ _bootstrap() {
         return 1
     fi
 
-    # 下载所有模块
     local failed=0
     for f in "${LIB_FILES[@]}"; do
         if _download "$REPO_RAW_URL/lib/$f" "$LIB_DIR/$f"; then
@@ -94,7 +96,6 @@ _bootstrap() {
 
     [ "$failed" -eq 1 ] && return 1
 
-    # 创建快捷命令
     ln -sf "$INSTALL_DIR/xwPF.sh" "$SHORTCUT_PATH"
     echo -e "${_GREEN}✓ 快捷命令已创建: pf${_NC}"
 
@@ -102,7 +103,6 @@ _bootstrap() {
     echo ""
 }
 
-# 加载模块
 _load_libs() {
     if [ ! -d "$LIB_DIR" ] || [ ! -f "$LIB_DIR/core.sh" ]; then
         echo -e "${_RED}错误: 未找到模块目录，请先安装${_NC}"
@@ -120,7 +120,6 @@ _load_libs() {
     done
 }
 
-# 主入口
 case "${1:-}" in
     install)
         [ "$(id -u)" -ne 0 ] && { echo -e "${_RED}错误: 需要 root 权限${_NC}"; exit 1; }
